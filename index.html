@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Production Job & OT Dashboard</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- ApexCharts -->
+    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+    
+    <!-- SheetJS for Excel/CSV parsing -->
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <style>
+        body {
+            font-family: 'Prompt', sans-serif;
+            background-color: #f8fafc;
+        }
+        .table-container::-webkit-scrollbar { width: 6px; height: 6px; }
+        .table-container::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 4px; }
+        .table-container::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        .table-container::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        .glass-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+        }
+        .filter-input {
+            width: 100%;
+            padding: 0.5rem;
+            border-radius: 0.5rem;
+            border: 1px solid #cbd5e1;
+            background-color: #f8fafc;
+            font-size: 0.875rem;
+            color: #334155;
+            transition: all 0.2s;
+        }
+        .filter-input:focus {
+            outline: none;
+            border-color: #6366f1;
+            box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
+        }
+    </style>
+</head>
+<body class="text-slate-800">
+
+    <!-- Navigation / Header -->
+    <nav class="bg-indigo-700 text-white shadow-md sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex items-center gap-3">
+                    <i class="ph-fill ph-chart-polar text-3xl"></i>
+                    <span class="font-semibold text-xl tracking-wide">Production Job & OT Analytics</span>
+                </div>
+                <div>
+                    <!-- File Upload Button -->
+                    <label for="fileUpload" class="cursor-pointer bg-white/20 hover:bg-white/30 text-white px-4 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2">
+                        <i class="ph ph-upload-simple text-lg"></i>
+                        อัปโหลดไฟล์ (Raw_Data & Calendar)
+                    </label>
+                    <input type="file" id="fileUpload" accept=".xlsx, .xls, .csv" class="hidden" />
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        
+        <div class="flex justify-between items-end mb-6">
+            <div>
+                <h1 class="text-2xl font-bold text-slate-800">แดชบอร์ดวิเคราะห์การทำงานและล่วงเวลา</h1>
+                <p class="text-slate-500 mt-1 text-sm" id="lastUpdated">สถานะ: ข้อมูลจำลอง (กรุณาอัปโหลดไฟล์ .xlsx ของคุณ)</p>
+            </div>
+            <button onclick="resetFilters()" class="text-indigo-600 hover:text-indigo-800 text-sm font-medium flex items-center gap-1">
+                <i class="ph ph-arrows-counter-clockwise"></i> ล้างตัวกรองทั้งหมด
+            </button>
+        </div>
+
+        <!-- Filters Section (อัปเกรดเป็น Multi-select) -->
+        <div class="glass-card rounded-2xl p-5 mb-8 grid grid-cols-2 md:grid-cols-5 gap-4 items-start">
+            <div class="w-full">
+                <label class="block text-xs font-medium text-slate-500 mb-1">ปี (Year)</label>
+                <select id="filter-year" multiple size="4" class="filter-input h-24 p-2">
+                    <option value="ALL" selected>-- ทุกปี --</option>
+                </select>
+                <p class="text-[10px] text-slate-400 mt-1">* กด Ctrl ค้างเพื่อเลือกหลายรายการ</p>
+            </div>
+            <div class="w-full">
+                <label class="block text-xs font-medium text-slate-500 mb-1">เดือน (Month)</label>
+                <select id="filter-month" multiple size="4" class="filter-input h-24 p-2">
+                    <option value="ALL" selected>-- ทุกเดือน --</option>
+                </select>
+                <p class="text-[10px] text-slate-400 mt-1">* กด Ctrl ค้างเพื่อเลือกหลายรายการ</p>
+            </div>
+            <div class="w-full">
+                <label class="block text-xs font-medium text-slate-500 mb-1">วันที่ (Date)</label>
+                <select id="filter-day" multiple size="4" class="filter-input h-24 p-2">
+                    <option value="ALL" selected>-- ทุกวัน --</option>
+                </select>
+                <p class="text-[10px] text-slate-400 mt-1">* กด Ctrl ค้างเพื่อเลือกหลายรายการ</p>
+            </div>
+            <div class="w-full">
+                <label class="block text-xs font-medium text-slate-500 mb-1">พนักงาน (Operator)</label>
+                <select id="filter-operator" multiple size="4" class="filter-input h-24 p-2">
+                    <option value="ALL" selected>-- ทุกคน --</option>
+                </select>
+                <p class="text-[10px] text-slate-400 mt-1">* กด Ctrl ค้างเพื่อเลือกหลายรายการ</p>
+            </div>
+            <div class="w-full">
+                <label class="block text-xs font-medium text-slate-500 mb-1">สายการผลิต (Line)</label>
+                <select id="filter-line" multiple size="4" class="filter-input h-24 p-2">
+                    <option value="ALL" selected>-- ทุกสาย --</option>
+                </select>
+                <p class="text-[10px] text-slate-400 mt-1">* กด Ctrl ค้างเพื่อเลือกหลายรายการ</p>
+            </div>
+        </div>
+
+        <!-- KPI Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+            <div class="glass-card rounded-2xl p-5 border-l-4 border-l-indigo-500 relative overflow-hidden group">
+                <div class="flex justify-between items-start">
+                    <div>
+                        <p class="text-sm font-medium text-slate-500 mb-1" title="ดึงจากคอลัมน์ TOTAL_OT_HRS (นาที) มาแปลงเป็นชั่วโมง">ชั่วโมง OT รวม (เฉพาะทำงานปกติ)</p>
+                        <h3 class="text-3xl font-bold text-slate-800" id="kpi-total-ot">0.0</h3>
+                    </div>
+                    <div class="p-3 bg-indigo-50 text-indigo-600 rounded-xl"><i class="ph ph-clock-countdown text-2xl"></i></div>
+                </div>
+            </div>
+
+            <div class="glass-card rounded-2xl p-5 border-l-4 border-l-rose-500 relative overflow-hidden group">
+                <div class="flex justify-between items-start">
+                    <div>
+                        <p class="text-sm font-medium text-slate-500 mb-1" title="นับเฉพาะรายการที่สถานะทำงาน = ปกติ">จำนวนการ Assign งาน (ปกติ)</p>
+                        <h3 class="text-3xl font-bold text-slate-800" id="kpi-total-jobs">0</h3>
+                    </div>
+                    <div class="p-3 bg-rose-50 text-rose-600 rounded-xl"><i class="ph ph-clipboard-text text-2xl"></i></div>
+                </div>
+            </div>
+
+            <div class="glass-card rounded-2xl p-5 border-l-4 border-l-emerald-500 relative overflow-hidden group">
+                <div class="flex justify-between items-start">
+                    <div>
+                        <p class="text-sm font-medium text-slate-500 mb-1" title="นับเฉพาะพนักงานที่สถานะทำงาน = ปกติ">จำนวนพนักงานปฏิบัติงาน</p>
+                        <h3 class="text-3xl font-bold text-slate-800" id="kpi-total-operators">0</h3>
+                    </div>
+                    <div class="p-3 bg-emerald-50 text-emerald-600 rounded-xl"><i class="ph ph-users text-2xl"></i></div>
+                </div>
+            </div>
+
+            <div class="glass-card rounded-2xl p-5 border-l-4 border-l-amber-500 relative overflow-hidden group">
+                <div class="flex justify-between items-start">
+                    <div>
+                        <p class="text-sm font-medium text-slate-500 mb-1" title="นับจากวันที่ปฏิบัติงานจริง (เฉพาะ จ.-ศ. และไม่ใช่วันหยุดนักขัตฤกษ์)">สัดส่วนวันทำงานที่มี OT</p>
+                        <h3 class="text-3xl font-bold text-slate-800 flex items-baseline gap-1" id="kpi-ot-ratio">
+                            0% <span class="text-sm font-normal text-slate-400" id="kpi-ot-ratio-desc">(0/0 วันทำงาน)</span>
+                        </h3>
+                    </div>
+                    <div class="p-3 bg-amber-50 text-amber-600 rounded-xl"><i class="ph ph-calendar-check text-2xl"></i></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Charts Section (Production) -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+            <div class="glass-card rounded-2xl p-6 shadow-sm">
+                <h3 class="text-lg font-semibold text-slate-800 mb-1 flex items-center gap-2">
+                    <i class="ph ph-chart-polar text-indigo-500"></i> สัดส่วนสายการผลิตรายบุคคล (เฉพาะสถานะปกติ)
+                </h3>
+                <p class="text-xs text-slate-500 mb-4">แสดงเปอร์เซ็นต์ที่พนักงานถูก Assign ไปในแต่ละ Line</p>
+                <div id="chart-operator-line" class="w-full h-80"></div>
+            </div>
+            
+            <div class="glass-card rounded-2xl p-6 shadow-sm">
+                <h3 class="text-lg font-semibold text-slate-800 mb-1 flex items-center gap-2">
+                    <i class="ph ph-chart-pie-slice text-rose-500"></i> ภาพรวมสายการผลิต (เฉพาะสถานะปกติ)
+                </h3>
+                <p class="text-xs text-slate-500 mb-4">สัดส่วนจำนวนงานทั้งหมดในแต่ละสายการผลิต</p>
+                <div id="chart-production-line" class="w-full h-80 flex justify-center"></div>
+            </div>
+        </div>
+
+        <!-- Efficiency & Trend Section -->
+        <div class="mb-6 mt-12">
+            <h2 class="text-2xl font-bold text-slate-800 flex items-center gap-2">
+                <i class="ph ph-lightning text-amber-500"></i> วิเคราะห์ประสิทธิภาพและแนวโน้ม (Efficiency Analysis)
+            </h2>
+            <p class="text-slate-500 text-sm">เปรียบเทียบความสัมพันธ์ของภาระงานกับชั่วโมงล่วงเวลา และเจาะลึกสาเหตุที่ทำให้เกิด OT</p>
+        </div>
+
+        <!-- กราฟใหม่: เปรียบเทียบ OT -->
+        <div class="glass-card rounded-2xl p-6 shadow-sm mb-6">
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-4">
+                <h3 class="text-lg font-semibold text-slate-800 flex items-center gap-2">
+                    <i class="ph ph-chart-bar text-indigo-500"></i> เปรียบเทียบชั่วโมง OT สะสม
+                </h3>
+                <div class="flex bg-slate-100 p-1 rounded-lg">
+                    <button onclick="setCompareView('YEAR')" id="btn-comp-YEAR" class="px-4 py-1.5 text-sm font-medium rounded-md transition-colors bg-white text-indigo-600 shadow-sm">รายปี</button>
+                    <button onclick="setCompareView('MONTH')" id="btn-comp-MONTH" class="px-4 py-1.5 text-sm font-medium rounded-md transition-colors text-slate-500 hover:text-slate-700">รายเดือน</button>
+                    <button onclick="setCompareView('DAY')" id="btn-comp-DAY" class="px-4 py-1.5 text-sm font-medium rounded-md transition-colors text-slate-500 hover:text-slate-700">รายวัน</button>
+                </div>
+            </div>
+            <p class="text-xs text-slate-500 mb-4">ยอดรวมชั่วโมง OT สำหรับคนที่มาทำงาน "ปกติ" เท่านั้น</p>
+            <div id="chart-ot-compare" class="w-full h-80"></div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+            <div class="glass-card rounded-2xl p-6 shadow-sm">
+                <h3 class="text-lg font-semibold text-slate-800 mb-1 flex items-center gap-2">
+                    <i class="ph ph-scales text-indigo-500"></i> ปริมาณงาน (คนทำงานปกติ) เทียบกับชั่วโมง OT
+                </h3>
+                <p class="text-xs text-slate-500 mb-4">วิเคราะห์ความสอดคล้องของพนักงานที่มาทำงานกับ OT รวม</p>
+                <div id="chart-workload-ot" class="w-full h-80"></div>
+            </div>
+            
+            <div class="glass-card rounded-2xl p-6 shadow-sm">
+                <h3 class="text-lg font-semibold text-slate-800 mb-1 flex items-center gap-2">
+                    <i class="ph ph-warning-circle text-rose-500"></i> วิเคราะห์คอขวด (สาเหตุการเกิด OT)
+                </h3>
+                <p class="text-xs text-slate-500 mb-4">รวมชั่วโมง OT แบ่งตามสาเหตุที่ระบุ เพื่อหาจุดที่ควรปรับปรุง</p>
+                <div id="chart-ot-reasons" class="w-full h-80 flex justify-center"></div>
+            </div>
+        </div>
+
+        <!-- Workforce Status Section -->
+        <div class="mb-6 mt-12 border-t border-slate-200 pt-8">
+            <h2 class="text-2xl font-bold text-slate-800 flex items-center gap-2">
+                <i class="ph-fill ph-users-three text-blue-500"></i> วิเคราะห์สถานะบุคลากร (Workforce Status)
+            </h2>
+            <p class="text-slate-500 text-sm">เจาะลึกสัดส่วนการมาทำงานปกติ เทียบกับสถานะอื่นๆ (ลา, อบรม, นอกสถานที่)</p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+            <div class="glass-card rounded-2xl p-6 shadow-sm">
+                <h3 class="text-lg font-semibold text-slate-800 mb-1 flex items-center gap-2">
+                    <i class="ph ph-chart-donut text-blue-500"></i> สัดส่วนสถานะการปฏิบัติงาน
+                </h3>
+                <p class="text-xs text-slate-500 mb-4">เปรียบเทียบสถานะ "ปกติ" กับสถานะ "อื่นๆ"</p>
+                <div id="chart-work-status" class="w-full h-80 flex justify-center"></div>
+            </div>
+            
+            <div class="glass-card rounded-2xl p-6 shadow-sm">
+                <h3 class="text-lg font-semibold text-slate-800 mb-1 flex items-center gap-2">
+                    <i class="ph ph-calendar-x text-purple-500"></i> สถิติสถานะพิเศษ (ลางาน/อบรม/นอกสถานที่)
+                </h3>
+                <p class="text-xs text-slate-500 mb-4">ความถี่ของพนักงานที่ไม่ได้มีสถานะทำงาน "ปกติ"</p>
+                <div id="chart-absenteeism" class="w-full h-80"></div>
+            </div>
+        </div>
+
+        <!-- Data Table -->
+        <div class="glass-card rounded-2xl p-6 overflow-hidden shadow-sm">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-lg font-semibold text-slate-800 flex items-center gap-2">
+                    <i class="ph ph-table text-amber-500"></i> รายละเอียดงาน (แสดงผลสูงสุด 200 รายการ)
+                </h3>
+            </div>
+            <div class="table-container overflow-x-auto max-h-[500px] border border-slate-200 rounded-xl">
+                <table class="w-full text-left border-collapse whitespace-nowrap">
+                    <thead class="bg-slate-50 sticky top-0 z-10 shadow-sm">
+                        <tr>
+                            <th class="p-3 text-sm font-semibold text-slate-600 border-b">วันที่</th>
+                            <th class="p-3 text-sm font-semibold text-slate-600 border-b">พนักงาน</th>
+                            <th class="p-3 text-sm font-semibold text-slate-600 border-b text-center">สถานะ</th>
+                            <th class="p-3 text-sm font-semibold text-slate-600 border-b">สายการผลิต</th>
+                            <th class="p-3 text-sm font-semibold text-slate-600 border-b text-center">เริ่ม OT</th>
+                            <th class="p-3 text-sm font-semibold text-slate-600 border-b text-center">สิ้นสุด OT</th>
+                            <th class="p-3 text-sm font-semibold text-slate-600 border-b text-right text-indigo-600">ชม. OT</th>
+                        </tr>
+                    </thead>
+                    <tbody id="dataTableBody" class="divide-y divide-slate-100 text-sm">
+                        <!-- Table rows -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </main>
+
+    <footer class="text-center text-slate-400 py-6 text-sm">
+        <p>&copy; 2026 Production Job & OT Analytics Dashboard | Prepared by Yupin</p>
+    </footer>
+
+    <!-- JavaScript Logic -->
+    <script>
+        // Global State
+        let rawDataAll = [];
+        let calendarDataAll = [];
+        let filteredData = [];
+        
+        // Chart Instances
+        let chartOperatorLine = null;
+        let chartProductionLine = null;
+        let chartWorkloadOt = null;
+        let chartOtReasons = null;
+        let chartWorkStatus = null;
+        let chartAbsenteeism = null;
+        
+        // สำหรับกราฟเปรียบเทียบใหม่
+        let chartOtCompare = null;
+        let currentCompareView = 'YEAR'; 
+
+        // Default Data
+        const defaultRawData = [
+            {"Operation Date": "2026-03-27", "สถานะทำงาน": "ปกติ", "Operator Name": "Nuttapolchai C.", "Production_Line": "PREMIX 01", "Overtime": "YES", "OT_Start_Time": "27/03/2026 16:30:00", "OT_Finish_Time": "27/03/2026 18:30:00", "TOTAL_OT_HRS": 120},
+            {"Operation Date": "2026-03-27", "สถานะทำงาน": "ลาป่วย", "Operator Name": "Somruek R.", "Production_Line": "", "Overtime": "NO", "OT_Start_Time": "", "OT_Finish_Time": "", "TOTAL_OT_HRS": 0},
+            {"Operation Date": "2026-03-27", "สถานะทำงาน": "ปกติ", "Operator Name": "Praman M.", "Production_Line": "PREMIX 01", "Overtime": "NO", "OT_Start_Time": "", "OT_Finish_Time": "", "TOTAL_OT_HRS": 0},
+            {"Operation Date": "2026-03-28", "สถานะทำงาน": "ลากิจ", "Operator Name": "Nuttapolchai C.", "Production_Line": "", "Overtime": "NO", "OT_Start_Time": "", "OT_Finish_Time": "", "TOTAL_OT_HRS": 0},
+            {"Operation Date": "2026-03-28", "สถานะทำงาน": "ปกติ", "Operator Name": "Boonchai P.", "Production_Line": "FORMIC", "Overtime": "YES", "OT_Start_Time": "28/03/2026 17:00:00", "OT_Finish_Time": "28/03/2026 21:00:00", "TOTAL_OT_HRS": 240},
+            {"Operation Date": "2026-03-30", "สถานะทำงาน": "อบรม", "Operator Name": "Praman M.", "Production_Line": "", "Overtime": "NO", "OT_Start_Time": "", "OT_Finish_Time": "", "TOTAL_OT_HRS": 0}
+        ];
+        const defaultCalendar = [
+            {"Date": "2026-03-27", "IsHoliday": "N"}
+        ];
+
+        // --- Helper: ค้นหาคอลัมน์ป้องกันช่องว่าง ---
+        function getColVal(row, keywords) {
+            for (let key in row) {
+                let cleanKey = String(key).replace(/[\s\uFEFF\xA0\u200B]+/g, '').toLowerCase(); 
+                for (let kw of keywords) {
+                    if (cleanKey === kw.toLowerCase()) return row[key];
+                }
+            }
+            return undefined;
+        }
+
+        // --- 🌟 อัปเกรด: แก้ไขบั๊ก Timezone ของวันที่ 🌟 ---
+        function formatDateString(dateObjOrStr) {
+            if (dateObjOrStr === undefined || dateObjOrStr === null || dateObjOrStr === '') return '';
+            
+            // กรณี Excel ดึงมาเป็น Date Object (ใช้ Local Time เสมอ เพื่อป้องกันวันเลื่อนไป 1 วัน!)
+            if (dateObjOrStr instanceof Date) {
+                let y = dateObjOrStr.getFullYear();
+                let m = String(dateObjOrStr.getMonth() + 1).padStart(2, '0');
+                let d = String(dateObjOrStr.getDate()).padStart(2, '0');
+                return `${y}-${m}-${d}`;
+            }
+            
+            // กรณีเป็นตัวเลข Serial Date
+            if (typeof dateObjOrStr === 'number') {
+                let d = new Date(Math.round((dateObjOrStr - 25569) * 86400 * 1000));
+                let y = d.getUTCFullYear();
+                let m = String(d.getUTCMonth() + 1).padStart(2, '0');
+                let day = String(d.getUTCDate()).padStart(2, '0');
+                return `${y}-${m}-${day}`;
+            }
+
+            let s = String(dateObjOrStr).trim();
+
+            // 1. ตรวจจับ YYYY-MM-DD
+            let matchEn = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+            if (matchEn) {
+                return `${matchEn[1]}-${String(matchEn[2]).padStart(2, '0')}-${String(matchEn[3]).padStart(2, '0')}`;
+            }
+
+            // 2. ตรวจจับ DD/MM/YYYY
+            let matchTh = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+            if (matchTh) {
+                let year = parseInt(matchTh[3], 10);
+                let month = parseInt(matchTh[2], 10);
+                let day = parseInt(matchTh[1], 10);
+                
+                if (year > 2500) year -= 543;
+                return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            }
+
+            return s; 
+        }
+
+        // --- ดึงข้อมูล OT แปลงนาทีเป็นชั่วโมง ---
+        function getOtHoursFromTotal(totalMinutesRaw, overtimeFlag) {
+            if (!overtimeFlag || String(overtimeFlag).toUpperCase().trim() !== 'YES') return 0;
+            if (totalMinutesRaw === undefined || totalMinutesRaw === null || String(totalMinutesRaw).trim() === '') return 0;
+
+            let str = String(totalMinutesRaw).trim().replace(/,/g, '');
+            let mins = parseFloat(str);
+            if (isNaN(mins) || mins < 0) return 0;
+            
+            return mins / 60; // แปลงนาทีเป็นชั่วโมง
+        }
+
+        function loadData(rawData, calendarData) {
+            rawDataAll = rawData.map(row => {
+                let opDateStr = row['Operation Date'] || row['Date'] || getColVal(row, ['operationdate', 'วันที่ปฏิบัติงาน']);
+                let dStr = formatDateString(opDateStr);
+                let dParts = dStr ? dStr.split('-') : ['','',''];
+                
+                let statusRaw = row['สถานะทำงาน'] || row['สถานะ'] || getColVal(row, ['สถานะทำงาน', 'สถานะ', 'workingstatus']);
+                let overtimeRaw = row['Overtime'] || getColVal(row, ['overtime', 'otflag']);
+                let otStartRaw = row['OT_Start_Time'] || getColVal(row, ['ot_start_time', 'เวลาเริ่ม']);
+                let otFinishRaw = row['OT_Finish_Time'] || getColVal(row, ['ot_finish_time', 'เวลาสิ้นสุด']);
+                
+                let totalOtRaw = row['TOTAL_OT_HRS'] || getColVal(row, ['total_ot_hrs', 'totalothrs']);
+                let opName = row['Operator Name'] || getColVal(row, ['operatorname', 'ชื่อพนักงาน', 'พนักงาน']);
+                let lineName = row['Production_Line'] || getColVal(row, ['production_line', 'สายการผลิต']);
+                let reason = row['สาเหตุที่เกิด OT'] || getColVal(row, ['สาเหตุที่เกิดot', 'สาเหตุ']);
+
+                return {
+                    ...row,
+                    _normalizedDate: dStr,
+                    _year: dParts[0],
+                    _month: dParts[1],
+                    _day: dParts[2],
+                    _operator: String(opName || 'Unknown').trim(),
+                    _line: String(lineName || 'Unknown').trim(),
+                    _status: statusRaw ? String(statusRaw).trim() : 'ปกติ', 
+                    _calcOtHours: getOtHoursFromTotal(totalOtRaw, overtimeRaw),
+                    _otReason: reason || '',
+                    _otStartRaw: otStartRaw,
+                    _otFinishRaw: otFinishRaw
+                };
+            });
+
+            calendarDataAll = calendarData.map(row => {
+                let dateKey = Object.keys(row).find(k => k.toLowerCase().includes('date')) || 'Date';
+                let holidayKey = Object.keys(row).find(k => k.toLowerCase().includes('holiday') || k.toLowerCase().includes('หยุด')) || 'IsHoliday';
+                
+                let isHol = false;
+                let hVal = String(row[holidayKey] || '').toUpperCase();
+                if (hVal === 'Y' || hVal === 'YES' || hVal === 'TRUE' || hVal === 'วันหยุด') isHol = true;
+
+                let dStrC = formatDateString(row[dateKey]);
+                return { _normalizedDate: dStrC, _isHoliday: isHol };
+            });
+
+            populateFilterDropdowns();
+            applyFilters();
+        }
+
+        function populateFilterDropdowns() {
+            let ops = new Set(), lines = new Set(), years = new Set(), months = new Set(), days = new Set();
+
+            rawDataAll.forEach(r => {
+                if(r._operator && r._operator !== 'Unknown') ops.add(r._operator);
+                if(r._line && r._line !== 'Unknown' && r._line !== '') lines.add(r._line);
+                if(r._year) years.add(r._year);
+                if(r._month) months.add(r._month);
+                if(r._day) days.add(r._day);
+            });
+
+            const thaiMonths = {'01':'มกราคม','02':'กุมภาพันธ์','03':'มีนาคม','04':'เมษายน','05':'พฤษภาคม','06':'มิถุนายน','07':'กรกฎาคม','08':'สิงหาคม','09':'กันยายน','10':'ตุลาคม','11':'พฤศจิกายน','12':'ธันวาคม'};
+
+            document.getElementById('filter-year').innerHTML = '<option value="ALL" selected>-- ทุกปี --</option>' + Array.from(years).sort().map(y => `<option value="${y}">${y}</option>`).join('');
+            document.getElementById('filter-month').innerHTML = '<option value="ALL" selected>-- ทุกเดือน --</option>' + Array.from(months).sort().map(m => `<option value="${m}">เดือน ${m} (${thaiMonths[m]||m})</option>`).join('');
+            document.getElementById('filter-day').innerHTML = '<option value="ALL" selected>-- ทุกวัน --</option>' + Array.from(days).sort().map(d => `<option value="${d}">${d}</option>`).join('');
+            document.getElementById('filter-operator').innerHTML = '<option value="ALL" selected>-- ทุกคน --</option>' + Array.from(ops).sort().map(op => `<option value="${op}">${op}</option>`).join('');
+            document.getElementById('filter-line').innerHTML = '<option value="ALL" selected>-- ทุกสาย --</option>' + Array.from(lines).sort().map(l => `<option value="${l}">${l}</option>`).join('');
+        }
+
+        // ฟังก์ชันอ่านค่าจาก Multi-select
+        function getMultiSelectValues(id) {
+            let select = document.getElementById(id);
+            let result = [];
+            for (let opt of select.options) {
+                if (opt.selected) result.push(opt.value);
+            }
+            // ถ้าไม่ได้เลือกอะไรเลย หรือมี ALL ปนอยู่ ให้เหมาว่าเลือกทั้งหมด
+            if (result.length === 0 || result.includes('ALL')) return ['ALL'];
+            return result;
+        }
+
+        function resetFilters() {
+            ['filter-year', 'filter-month', 'filter-day', 'filter-operator', 'filter-line'].forEach(id => {
+                let select = document.getElementById(id);
+                for (let i = 0; i < select.options.length; i++) {
+                    select.options[i].selected = (select.options[i].value === 'ALL');
+                }
+            });
+            applyFilters();
+        }
+
+        function applyFilters() {
+            let fYear = getMultiSelectValues('filter-year');
+            let fMonth = getMultiSelectValues('filter-month');
+            let fDay = getMultiSelectValues('filter-day');
+            let fOp = getMultiSelectValues('filter-operator');
+            let fLine = getMultiSelectValues('filter-line');
+
+            filteredData = rawDataAll.filter(r => {
+                let matchY = fYear.includes('ALL') || fYear.includes(r._year);
+                let matchM = fMonth.includes('ALL') || fMonth.includes(r._month);
+                let matchD = fDay.includes('ALL') || fDay.includes(r._day);
+                let matchOp = fOp.includes('ALL') || fOp.includes(r._operator);
+                let matchL = fLine.includes('ALL') || fLine.includes(r._line);
+
+                return matchY && matchM && matchD && matchOp && matchL;
+            });
+
+            updateDashboard();
+        }
+
+        ['filter-year', 'filter-month', 'filter-day', 'filter-operator', 'filter-line'].forEach(id => {
+            document.getElementById(id).addEventListener('change', applyFilters);
+        });
+
+        // ควบคุมกราฟเปรียบเทียบ
+        function setCompareView(view) {
+            currentCompareView = view;
+            ['YEAR', 'MONTH', 'DAY'].forEach(v => {
+                let btn = document.getElementById('btn-comp-' + v);
+                if (v === view) {
+                    btn.className = "px-4 py-1.5 text-sm font-medium rounded-md transition-colors bg-white text-indigo-600 shadow-sm";
+                } else {
+                    btn.className = "px-4 py-1.5 text-sm font-medium rounded-md transition-colors text-slate-500 hover:text-slate-700";
+                }
+            });
+            updateCompareChart();
+        }
+
+        function updateCompareChart() {
+            let compMap = {};
+            filteredData.forEach(row => {
+                if (row._status === 'ปกติ' && row._calcOtHours > 0) {
+                    let key = '';
+                    if (currentCompareView === 'YEAR') {
+                        key = row._year;
+                    } else if (currentCompareView === 'MONTH') {
+                        key = `${row._year}-${row._month}`;
+                    } else {
+                        key = row._normalizedDate;
+                    }
+                    if (key) compMap[key] = (compMap[key] || 0) + row._calcOtHours;
+                }
+            });
+
+            let keys = Object.keys(compMap).sort();
+            let values = keys.map(k => compMap[k]);
+
+            let labels = keys.map(k => {
+                if (currentCompareView === 'MONTH' && k.includes('-')) {
+                    let parts = k.split('-');
+                    const thaiMonths = {'01':'ม.ค.','02':'ก.พ.','03':'มี.ค.','04':'เม.ย.','05':'พ.ค.','06':'มิ.ย.','07':'ก.ค.','08':'ส.ค.','09':'ก.ย.','10':'ต.ค.','11':'พ.ย.','12':'ธ.ค.'};
+                    return `${thaiMonths[parts[1]]} ${parts[0]}`;
+                }
+                if (currentCompareView === 'DAY') {
+                    let d = new Date(k);
+                    if (!isNaN(d.getTime())) return `${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()}`;
+                }
+                return k;
+            });
+
+            renderChartOtCompare(labels, values);
+        }
+
+        function updateDashboard() {
+            let activeJobs = 0;
+            let activeOperatorsSet = new Set();
+            let totalOtHours = 0;
+            
+            let lineCountMap = {};
+            let operatorLineMap = {};
+            let dateJobCountMap = {};
+            let dateOtMap = {};
+            let otReasonMap = {};
+            
+            let statusCountMap = {};
+            let absenteeismMap = {};
+            let datesWithOtSet = new Set();
+
+            // รันทีละแถว และบวกเวลาทั้งหมด
+            filteredData.forEach(row => {
+                let op = row._operator;
+                let line = row._line;
+                let date = row._normalizedDate;
+                let otHrs = row._calcOtHours;
+                let status = row._status;
+
+                statusCountMap[status] = (statusCountMap[status] || 0) + 1;
+
+                if (status !== 'ปกติ') {
+                    absenteeismMap[op] = (absenteeismMap[op] || 0) + 1;
+                }
+
+                if (status === 'ปกติ') {
+                    activeJobs++;
+                    activeOperatorsSet.add(op);
+                    
+                    // บวกรวมค่า OT (จาก TOTAL_OT_HRS / 60) แบบตรงๆ
+                    totalOtHours += otHrs; 
+
+                    if (line && line !== 'Unknown' && line !== '') {
+                        lineCountMap[line] = (lineCountMap[line] || 0) + 1;
+                        if (!operatorLineMap[op]) operatorLineMap[op] = {};
+                        operatorLineMap[op][line] = (operatorLineMap[op][line] || 0) + 1;
+                    }
+
+                    if (date) {
+                        dateJobCountMap[date] = (dateJobCountMap[date] || 0) + 1;
+                        dateOtMap[date] = (dateOtMap[date] || 0) + otHrs;
+                        if (otHrs > 0) datesWithOtSet.add(date);
+                    }
+
+                    if (otHrs > 0 && row._otReason) {
+                        let reason = String(row._otReason).trim();
+                        if (reason !== '' && reason !== '-') otReasonMap[reason] = (otReasonMap[reason] || 0) + otHrs;
+                    }
+                }
+            });
+
+            // Calculate Working Days & OT Ratio
+            let distinctOpDates = Object.keys(dateJobCountMap); 
+            let holidaySet = new Set(calendarDataAll.map(c => c._normalizedDate));
+            let normalWorkingDaysCount = 0;
+            let normalWorkingDaysWithOtCount = 0;
+
+            distinctOpDates.forEach(dateStr => {
+                let d = new Date(dateStr);
+                let dayOfWeek = d.getDay();
+                let isHoliday = holidaySet.has(dateStr);
+
+                if (dayOfWeek !== 0 && dayOfWeek !== 6 && !isHoliday) {
+                    normalWorkingDaysCount++;
+                    if (datesWithOtSet.has(dateStr)) normalWorkingDaysWithOtCount++;
+                }
+            });
+
+            let otRatio = normalWorkingDaysCount > 0 ? (normalWorkingDaysWithOtCount / normalWorkingDaysCount) * 100 : 0;
+
+            // DOM Updates 
+            document.getElementById('kpi-total-jobs').innerText = new Intl.NumberFormat('th-TH').format(activeJobs);
+            document.getElementById('kpi-total-ot').innerText = totalOtHours.toFixed(1);
+            document.getElementById('kpi-total-operators').innerText = new Intl.NumberFormat('th-TH').format(activeOperatorsSet.size);
+            document.getElementById('kpi-ot-ratio').innerHTML = `${otRatio.toFixed(1)}% <span class="text-sm font-normal text-slate-400">(${normalWorkingDaysWithOtCount}/${normalWorkingDaysCount} วันทำงาน)</span>`;
+
+            // Charts Rendering
+            let opsSorted = Object.keys(operatorLineMap).sort((a,b) => Object.values(operatorLineMap[b]).reduce((x,y)=>x+y,0) - Object.values(operatorLineMap[a]).reduce((x,y)=>x+y,0)).slice(0, 15);
+            let allLinesSet = new Set();
+            opsSorted.forEach(op => Object.keys(operatorLineMap[op]).forEach(l => allLinesSet.add(l)));
+            let stackedSeries = Array.from(allLinesSet).map(lineName => ({ name: lineName, data: opsSorted.map(op => operatorLineMap[op][lineName] || 0) }));
+
+            renderChartOperatorLine(opsSorted, stackedSeries);
+            renderChartProductionLine(Object.keys(lineCountMap), Object.values(lineCountMap));
+            
+            // สั่งให้กราฟเปรียบเทียบอัปเดตตามข้อมูลใหม่
+            updateCompareChart();
+
+            let dateKeys = Object.keys(dateJobCountMap).sort();
+            renderChartWorkloadOt(dateKeys, dateKeys.map(k => dateJobCountMap[k]), dateKeys.map(k => dateOtMap[k] || 0));
+            
+            let reasonKeys = Object.keys(otReasonMap).sort((a,b) => otReasonMap[b] - otReasonMap[a]);
+            renderChartOtReasons(reasonKeys, reasonKeys.map(k => otReasonMap[k]));
+
+            renderChartWorkStatus(Object.keys(statusCountMap), Object.values(statusCountMap));
+            
+            let absenteeKeys = Object.keys(absenteeismMap).sort((a,b) => absenteeismMap[b] - absenteeismMap[a]).slice(0, 10);
+            renderChartAbsenteeism(absenteeKeys, absenteeKeys.map(k => absenteeismMap[k]));
+
+            renderTable(filteredData.slice(0, 200));
+        }
+
+        // --- Chart Renderers ---
+        function renderChartOtCompare(categories, data) {
+            let options = {
+                series: [{ name: 'ชั่วโมง OT สะสม', data: data }],
+                chart: { type: 'bar', height: 320, fontFamily: 'Prompt, sans-serif', toolbar: { show: false } },
+                plotOptions: { bar: { borderRadius: 4, columnWidth: '40%', colors: { ranges: [{ from: 0, to: 10000, color: '#6366f1' }] } } },
+                dataLabels: { enabled: true, formatter: val => val.toFixed(1) },
+                xaxis: { categories: categories, labels: { style: { colors: '#64748b' } } },
+                yaxis: { labels: { style: { colors: '#475569' } } },
+                tooltip: { theme: 'light', y: { formatter: val => val.toFixed(1) + " ชม." } },
+                noData: { text: 'ไม่พบข้อมูล OT ในช่วงเวลาที่เลือก', align: 'center', verticalAlign: 'middle', style: { color: '#94a3b8' } }
+            };
+
+            if(chartOtCompare) chartOtCompare.destroy();
+            chartOtCompare = new ApexCharts(document.querySelector("#chart-ot-compare"), options);
+            chartOtCompare.render();
+        }
+
+        function renderChartOperatorLine(categories, seriesData) {
+            let options = {
+                series: seriesData,
+                chart: { type: 'bar', height: 350, stacked: true, stackType: '100%', fontFamily: 'Prompt, sans-serif', toolbar: { show: false } },
+                plotOptions: { bar: { horizontal: true, borderRadius: 2 } },
+                stroke: { width: 1, colors: ['#fff'] },
+                xaxis: { categories: categories, labels: { style: { colors: '#64748b' } } },
+                yaxis: { labels: { style: { colors: '#475569', fontWeight: 500, fontSize: '12px' }, maxWidth: 120 } },
+                tooltip: { y: { formatter: val => val + " งาน" } },
+                fill: { opacity: 1 },
+                legend: { position: 'top', fontSize: '13px' },
+                colors: ['#4f46e5', '#10b981', '#f59e0b', '#ef4444', '#06b6d4', '#8b5cf6', '#f97316', '#64748b']
+            };
+            if(chartOperatorLine) chartOperatorLine.destroy();
+            chartOperatorLine = new ApexCharts(document.querySelector("#chart-operator-line"), options);
+            chartOperatorLine.render();
+        }
+
+        function renderChartProductionLine(labels, series) {
+            let options = {
+                series: series, labels: labels,
+                chart: { type: 'donut', height: 320, fontFamily: 'Prompt, sans-serif' },
+                colors: ['#4f46e5', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#f97316'],
+                plotOptions: { pie: { donut: { size: '60%' } } },
+                dataLabels: { enabled: false },
+                legend: { position: 'bottom', fontSize: '13px' },
+                tooltip: { theme: 'light', y: { formatter: val => val + " งาน" } }
+            };
+            if(chartProductionLine) chartProductionLine.destroy();
+            chartProductionLine = new ApexCharts(document.querySelector("#chart-production-line"), options);
+            chartProductionLine.render();
+        }
+
+        function renderChartWorkloadOt(categories, jobData, otData) {
+            let options = {
+                series: [ { name: 'ปริมาณพนักงาน (คนปกติ)', type: 'column', data: jobData }, { name: 'ชั่วโมง OT รวม', type: 'line', data: otData } ],
+                chart: { height: 320, type: 'line', fontFamily: 'Prompt, sans-serif', toolbar: { show: false } },
+                stroke: { width: [0, 3], curve: 'smooth' },
+                colors: ['#cbd5e1', '#f59e0b'],
+                dataLabels: { enabled: true, enabledOnSeries: [1], formatter: val => val > 0 ? val.toFixed(1) : '' },
+                xaxis: { categories: categories, labels: { style: { colors: '#64748b' }, formatter: val => { if(!val) return ''; let d=new Date(val); return `${d.getDate()}/${d.getMonth()+1}`; } } },
+                yaxis: [ { title: { text: 'พนักงาน (คน)' } }, { opposite: true, title: { text: 'ชั่วโมง OT', style: { color: '#f59e0b'} } } ],
+                legend: { position: 'top' },
+                tooltip: { shared: true, intersect: false, theme: 'light' }
+            };
+            if(chartWorkloadOt) chartWorkloadOt.destroy();
+            chartWorkloadOt = new ApexCharts(document.querySelector("#chart-workload-ot"), options);
+            chartWorkloadOt.render();
+        }
+
+        function renderChartOtReasons(categories, data) {
+            let options = {
+                series: [{ name: 'ชั่วโมง OT', data: data }],
+                chart: { type: 'bar', height: 320, fontFamily: 'Prompt, sans-serif', toolbar: { show: false } },
+                plotOptions: { bar: { horizontal: true, borderRadius: 4, distributed: true } },
+                colors: ['#ef4444', '#f97316', '#f59e0b', '#8b5cf6', '#6366f1'],
+                dataLabels: { enabled: true, formatter: val => val.toFixed(1) + " ชม." },
+                xaxis: { labels: { style: { colors: '#64748b' } } },
+                legend: { show: false },
+                noData: { text: 'ไม่มีข้อมูลสาเหตุ OT', align: 'center', verticalAlign: 'middle', style: { color: '#94a3b8' } }
+            };
+            if(chartOtReasons) chartOtReasons.destroy();
+            chartOtReasons = new ApexCharts(document.querySelector("#chart-ot-reasons"), options);
+            chartOtReasons.render();
+        }
+
+        function renderChartWorkStatus(labels, series) {
+            let colors = labels.map(l => l === 'ปกติ' ? '#10b981' : (l.includes('ป่วย') ? '#ef4444' : l.includes('พักร้อน') ? '#f59e0b' : '#64748b'));
+            let options = {
+                series: series, labels: labels,
+                chart: { type: 'pie', height: 320, fontFamily: 'Prompt, sans-serif' },
+                colors: colors,
+                dataLabels: { enabled: true, formatter: function (val) { return val.toFixed(1) + "%" } },
+                legend: { position: 'bottom', fontSize: '13px' },
+                tooltip: { theme: 'light', y: { formatter: val => val + " รายการ" } }
+            };
+            if(chartWorkStatus) chartWorkStatus.destroy();
+            chartWorkStatus = new ApexCharts(document.querySelector("#chart-work-status"), options);
+            chartWorkStatus.render();
+        }
+
+        function renderChartAbsenteeism(categories, data) {
+            let options = {
+                series: [{ name: 'จำนวนครั้งที่ระบุสถานะอื่นๆ', data: data }],
+                chart: { type: 'bar', height: 320, fontFamily: 'Prompt, sans-serif', toolbar: { show: false } },
+                plotOptions: { bar: { horizontal: false, borderRadius: 4, columnWidth: '50%', distributed: true } },
+                colors: ['#8b5cf6', '#a855f7', '#d946ef', '#ec4899', '#f43f5e'],
+                dataLabels: { enabled: true },
+                xaxis: { categories: categories, labels: { style: { colors: '#64748b', fontSize: '11px' } } },
+                legend: { show: false },
+                noData: { text: 'ไม่พบสถิติสถานะอื่นๆ', align: 'center', verticalAlign: 'middle', style: { color: '#94a3b8' } }
+            };
+            if(chartAbsenteeism) chartAbsenteeism.destroy();
+            chartAbsenteeism = new ApexCharts(document.querySelector("#chart-absenteeism"), options);
+            chartAbsenteeism.render();
+        }
+
+        function formatDisplayTime(val) {
+            if (val === undefined || val === null || String(val).trim() === '') return '-';
+            let str = String(val).trim();
+            let matchTime = str.match(/(\d{1,2})[:\.](\d{2})/);
+            if (matchTime) {
+                let h = parseInt(matchTime[1], 10);
+                if (str.toLowerCase().includes('pm') && h < 12) h += 12;
+                if (str.toLowerCase().includes('am') && h === 12) h = 0;
+                return `${String(h).padStart(2, '0')}:${matchTime[2]}`;
+            }
+            if (typeof val === 'number') {
+                if (val > 1000) val = val % 1;
+                let totalMins = Math.round(val * 24 * 60);
+                let h = Math.floor(totalMins / 60).toString().padStart(2, '0');
+                let m = (totalMins % 60).toString().padStart(2, '0');
+                return `${h}:${m}`;
+            }
+            if (val instanceof Date) {
+                return `${String(val.getHours()).padStart(2, '0')}:${String(val.getMinutes()).padStart(2, '0')}`;
+            }
+            return str;
+        }
+
+        function renderTable(data) {
+            const tbody = document.getElementById('dataTableBody');
+            tbody.innerHTML = '';
+
+            data.forEach(row => {
+                let tr = document.createElement('tr');
+                tr.className = "hover:bg-slate-50 transition";
+                
+                let otStartStr = formatDisplayTime(row._otStartRaw);
+                let otEndStr = formatDisplayTime(row._otFinishRaw);
+                let otHrs = row._calcOtHours;
+                let status = row._status;
+
+                let statusBadge = '';
+                if (status === 'ปกติ') statusBadge = `<span class="bg-emerald-100 text-emerald-700 px-2 py-1 rounded text-xs font-medium">ปกติ</span>`;
+                else if (status.includes('ลา')) statusBadge = `<span class="bg-rose-100 text-rose-700 px-2 py-1 rounded text-xs font-medium">${status}</span>`;
+                else statusBadge = `<span class="bg-slate-100 text-slate-700 px-2 py-1 rounded text-xs font-medium">${status}</span>`;
+
+                tr.innerHTML = `
+                    <td class="p-3 text-slate-700">${row._normalizedDate}</td>
+                    <td class="p-3 font-medium text-slate-800">${row._operator}</td>
+                    <td class="p-3 text-center">${statusBadge}</td>
+                    <td class="p-3 text-slate-600">${row._line === 'Unknown' ? '-' : row._line}</td>
+                    <td class="p-3 text-center text-slate-500">${otStartStr}</td>
+                    <td class="p-3 text-center text-slate-500">${otEndStr}</td>
+                    <td class="p-3 text-right font-medium ${otHrs > 0 ? 'text-indigo-600' : 'text-slate-300'}">
+                        ${otHrs > 0 ? otHrs.toFixed(2) : '-'}
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            loadData(defaultRawData, defaultCalendar);
+        });
+
+        document.getElementById('fileUpload').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, {type: 'array', cellDates: true});
+                    
+                    let mainSheetName = workbook.SheetNames[0]; 
+                    let calSheetName = workbook.SheetNames.find(s => s.toLowerCase().includes('calendar'));
+                    
+                    const mainSheetData = XLSX.utils.sheet_to_json(workbook.Sheets[mainSheetName]);
+                    let calSheetData = calSheetName ? XLSX.utils.sheet_to_json(workbook.Sheets[calSheetName]) : [];
+
+                    const now = new Date();
+                    document.getElementById('lastUpdated').innerHTML = `อัปเดตล่าสุด: ${file.name} (${now.toLocaleString('th-TH')})`;
+
+                    loadData(mainSheetData, calSheetData);
+                } catch (error) {
+                    alert("เกิดข้อผิดพลาดในการอ่านไฟล์ กรุณาตรวจสอบให้แน่ใจว่าเป็นไฟล์ข้อมูลที่ถูกต้องค่ะ");
+                }
+            };
+            reader.readAsArrayBuffer(file);
+            e.target.value = '';
+        });
+    </script>
+</body>
+</html>
