@@ -242,6 +242,20 @@
                 <h3 class="text-lg font-semibold text-slate-800 flex items-center gap-2">
                     <i class="ph ph-table text-amber-500"></i> รายละเอียดงาน (แสดงผลสูงสุด 200 รายการ)
                 </h3>
+                <div class="flex flex-col sm:flex-row items-end sm:items-center gap-2">
+                    <div class="flex items-center gap-2">
+                        <label for="table-status-filter" class="text-sm font-medium text-slate-600">ตัวกรองสถานะ:</label>
+                        <select id="table-status-filter" class="border border-slate-200 rounded-lg px-3 py-1.5 text-sm text-slate-700 focus:outline-none focus:border-indigo-500">
+                            <option value="ALL">-- ทุกสถานะ --</option>
+                        </select>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <label for="table-ot-filter" class="text-sm font-medium text-slate-600">ตัวกรอง OT:</label>
+                        <select id="table-ot-filter" class="border border-slate-200 rounded-lg px-3 py-1.5 text-sm text-slate-700 focus:outline-none focus:border-indigo-500">
+                            <option value="ALL">-- ทุกสถานะ OT --</option>
+                        </select>
+                    </div>
+                </div>
             </div>
             <div class="table-container overflow-x-auto max-h-[500px] border border-slate-200 rounded-xl">
                 <table class="w-full text-left border-collapse whitespace-nowrap">
@@ -254,6 +268,7 @@
                             <th class="p-3 text-sm font-semibold text-slate-600 border-b text-center">เริ่ม OT</th>
                             <th class="p-3 text-sm font-semibold text-slate-600 border-b text-center">สิ้นสุด OT</th>
                             <th class="p-3 text-sm font-semibold text-slate-600 border-b text-right text-indigo-600">ชม. OT</th>
+                            <th class="p-3 text-sm font-semibold text-slate-600 border-b">สาเหตุ OT</th>
                         </tr>
                     </thead>
                     <tbody id="dataTableBody" class="divide-y divide-slate-100 text-sm">
@@ -394,6 +409,7 @@
                 let totalOtRaw = row['TOTAL_OT_HRS'] || getColVal(row, ['total_ot_hrs', 'totalothrs']);
                 let opName = row['Operator Name'] || getColVal(row, ['operatorname', 'ชื่อพนักงาน', 'พนักงาน']);
                 let lineName = row['Production_Line'] || getColVal(row, ['production_line', 'สายการผลิต']);
+                let reason = row['สาเหตุที่เกิด OT'] || getColVal(row, ['สาเหตุที่เกิดot', 'สาเหตุ']);
 
                 return {
                     ...row,
@@ -405,8 +421,10 @@
                     _line: String(lineName || 'Unknown').trim(),
                     _status: statusRaw ? String(statusRaw).trim() : 'ปกติ', 
                     _calcOtHours: getOtHoursFromTotal(totalOtRaw, overtimeRaw),
+                    _otReason: reason || '',
                     _otStartRaw: otStartRaw,
-                    _otFinishRaw: otFinishRaw
+                    _otFinishRaw: otFinishRaw,
+                    _overtime: String(overtimeRaw || 'NO').trim().toUpperCase()
                 };
             });
 
@@ -427,7 +445,7 @@
         }
 
         function populateFilterDropdowns() {
-            let ops = new Set(), lines = new Set(), years = new Set(), months = new Set(), days = new Set();
+            let ops = new Set(), lines = new Set(), years = new Set(), months = new Set(), days = new Set(), statuses = new Set(), ots = new Set();
 
             rawDataAll.forEach(r => {
                 if(r._operator && r._operator !== 'Unknown') ops.add(r._operator);
@@ -435,6 +453,8 @@
                 if(r._year) years.add(r._year);
                 if(r._month) months.add(r._month);
                 if(r._day) days.add(r._day);
+                if(r._status) statuses.add(r._status);
+                if(r._overtime) ots.add(r._overtime);
             });
 
             const thaiMonths = {'01':'มกราคม','02':'กุมภาพันธ์','03':'มีนาคม','04':'เมษายน','05':'พฤษภาคม','06':'มิถุนายน','07':'กรกฎาคม','08':'สิงหาคม','09':'กันยายน','10':'ตุลาคม','11':'พฤศจิกายน','12':'ธันวาคม'};
@@ -444,6 +464,15 @@
             renderCheckboxes('filter-day-container', Array.from(days).sort());
             renderCheckboxes('filter-operator-container', Array.from(ops).sort());
             renderCheckboxes('filter-line-container', Array.from(lines).sort());
+
+            // Populate Table Status Filter Dropdown
+            const tableStatusSelect = document.getElementById('table-status-filter');
+            tableStatusSelect.innerHTML = '<option value="ALL">-- ทุกสถานะ --</option>' + 
+                Array.from(statuses).sort().map(s => `<option value="${s}">${s}</option>`).join('');
+
+            const tableOtSelect = document.getElementById('table-ot-filter');
+            tableOtSelect.innerHTML = '<option value="ALL">-- ทุกสถานะ OT --</option>' + 
+                Array.from(ots).sort().map(o => `<option value="${o}">${o}</option>`).join('');
         }
 
         function renderCheckboxes(containerId, items, displayMapper = null) {
@@ -496,6 +525,8 @@
                 let checkboxes = container.querySelectorAll('input[type="checkbox"]');
                 checkboxes.forEach(cb => cb.checked = (cb.value === 'ALL'));
             });
+            document.getElementById('table-status-filter').value = 'ALL';
+            document.getElementById('table-ot-filter').value = 'ALL';
             applyFilters();
         }
 
@@ -656,8 +687,27 @@
             let dynamicHeight = Math.max(320, absenteeOperators.length * 40);
             renderChartAbsenteeism(absenteeOperators, absenteeismSeries, dynamicHeight);
 
-            renderTable(filteredData.slice(0, 200));
+            updateTableDisplay();
         }
+
+        // อัปเดตตารางตามตัวกรองสถานะที่เลือก
+        function updateTableDisplay() {
+            let statusFilter = document.getElementById('table-status-filter').value;
+            let otFilter = document.getElementById('table-ot-filter').value;
+            let dataForTable = filteredData;
+            
+            if (statusFilter !== 'ALL') {
+                dataForTable = dataForTable.filter(r => r._status === statusFilter);
+            }
+            if (otFilter !== 'ALL') {
+                dataForTable = dataForTable.filter(r => r._overtime === otFilter);
+            }
+            
+            renderTable(dataForTable.slice(0, 200));
+        }
+
+        document.getElementById('table-status-filter').addEventListener('change', updateTableDisplay);
+        document.getElementById('table-ot-filter').addEventListener('change', updateTableDisplay);
 
         // --- Chart Renderers ---
         function renderChartOperatorLine(categories, seriesData) {
@@ -835,6 +885,9 @@
                     <td class="p-3 text-center text-slate-500">${otEndStr}</td>
                     <td class="p-3 text-right font-medium ${otHrs > 0 ? 'text-indigo-600' : 'text-slate-300'}">
                         ${otHrs > 0 ? formatNumber(otHrs, 2) : '-'}
+                    </td>
+                    <td class="p-3 text-slate-500 text-sm truncate max-w-[150px]" title="${row._otReason || '-'}">
+                        ${row._otReason || '-'}
                     </td>
                 `;
                 tbody.appendChild(tr);
